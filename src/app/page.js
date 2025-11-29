@@ -1,65 +1,179 @@
-import Image from "next/image";
+"use client";
+import { useState, useEffect } from "react";
+import { supabase } from "@/lib/supabase";
+
+const PLAYERS = ["Barış", "Onur", "Umut", "Ali"];
 
 export default function Home() {
+  const [matches, setMatches] = useState([]);
+  const [loading, setLoading] = useState(true);
+  
+  // Form State
+  const [homePlayer, setHomePlayer] = useState(PLAYERS[0]);
+  const [awayPlayer, setAwayPlayer] = useState(PLAYERS[1]);
+  const [homeScore, setHomeScore] = useState("");
+  const [awayScore, setAwayScore] = useState("");
+
+  // 1. Verileri Çek
+  const fetchMatches = async () => {
+    const { data, error } = await supabase
+      .from("matches")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (error) console.error("Hata:", error);
+    else setMatches(data || []);
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    fetchMatches();
+  }, []);
+
+  // 2. Puan Durumunu Hesapla
+  const standings = PLAYERS.map((player) => {
+    let stats = { name: player, P: 0, O: 0, G: 0, B: 0, M: 0, AG: 0, YG: 0, Av: 0 };
+
+    matches.forEach((match) => {
+      let isHome = match.home_player === player;
+      let isAway = match.away_player === player;
+
+      if (isHome || isAway) {
+        stats.O += 1;
+        const myScore = isHome ? match.home_score : match.away_score;
+        const oppScore = isHome ? match.away_score : match.home_score;
+
+        stats.AG += myScore;
+        stats.YG += oppScore;
+
+        if (myScore > oppScore) {
+          stats.G += 1;
+          stats.P += 3;
+        } else if (myScore === oppScore) {
+          stats.B += 1;
+          stats.P += 1;
+        } else {
+          stats.M += 1;
+        }
+      }
+    });
+
+    stats.Av = stats.AG - stats.YG;
+    return stats;
+  }).sort((a, b) => b.P - a.P || b.Av - a.Av); // Önce puana, sonra averaja göre sırala
+
+  // 3. Maç Ekle
+  const addMatch = async (e) => {
+    e.preventDefault();
+    if (homePlayer === awayPlayer) return alert("Kendisiyle maç yapamaz!");
+    if (homeScore === "" || awayScore === "") return alert("Skor giriniz!");
+
+    const { error } = await supabase.from("matches").insert([
+      {
+        home_player: homePlayer,
+        away_player: awayPlayer,
+        home_score: parseInt(homeScore),
+        away_score: parseInt(awayScore),
+      },
+    ]);
+
+    if (error) alert("Hata oluştu: " + error.message);
+    else {
+      // Formu temizle ve listeyi yenile
+      setHomeScore("");
+      setAwayScore("");
+      fetchMatches();
+    }
+  };
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.js file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+    <main className="min-h-screen bg-gray-900 text-white p-4 max-w-2xl mx-auto">
+      <h1 className="text-3xl font-bold text-center mb-8 text-emerald-400">🏆 FIFA Ligi</h1>
+
+      {/* PUAN DURUMU */}
+      <div className="bg-gray-800 rounded-xl p-4 shadow-lg mb-8 overflow-x-auto">
+        <h2 className="text-xl font-semibold mb-4 border-b border-gray-700 pb-2">Puan Durumu</h2>
+        <table className="w-full text-sm text-left">
+          <thead className="text-xs text-gray-400 uppercase bg-gray-700">
+            <tr>
+              <th className="px-3 py-3">Oyuncu</th>
+              <th className="px-3 py-3">O</th>
+              <th className="px-3 py-3">G</th>
+              <th className="px-3 py-3">B</th>
+              <th className="px-3 py-3">M</th>
+              <th className="px-3 py-3">Av</th>
+              <th className="px-3 py-3 text-emerald-400">P</th>
+            </tr>
+          </thead>
+          <tbody>
+            {standings.map((row, index) => (
+              <tr key={index} className="border-b border-gray-700 hover:bg-gray-700">
+                <td className="px-3 py-4 font-medium">{row.name}</td>
+                <td className="px-3 py-4">{row.O}</td>
+                <td className="px-3 py-4 text-green-400">{row.G}</td>
+                <td className="px-3 py-4 text-yellow-400">{row.B}</td>
+                <td className="px-3 py-4 text-red-400">{row.M}</td>
+                <td className="px-3 py-4">{row.Av}</td>
+                <td className="px-3 py-4 font-bold text-emerald-400 text-lg">{row.P}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* MAÇ EKLEME */}
+      <div className="bg-gray-800 rounded-xl p-4 shadow-lg mb-8">
+        <h2 className="text-xl font-semibold mb-4 border-b border-gray-700 pb-2">Maç Ekle</h2>
+        <form onSubmit={addMatch} className="flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-2">
+            <select 
+              className="bg-gray-700 p-2 rounded w-1/3"
+              value={homePlayer} onChange={(e) => setHomePlayer(e.target.value)}
             >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+              {PLAYERS.map(p => <option key={p} value={p}>{p}</option>)}
+            </select>
+            
+            <div className="flex gap-2 items-center">
+              <input 
+                type="number" className="bg-gray-700 p-2 rounded w-12 text-center" placeholder="0"
+                value={homeScore} onChange={(e) => setHomeScore(e.target.value)}
+              />
+              <span>-</span>
+              <input 
+                type="number" className="bg-gray-700 p-2 rounded w-12 text-center" placeholder="0"
+                value={awayScore} onChange={(e) => setAwayScore(e.target.value)}
+              />
+            </div>
+
+            <select 
+              className="bg-gray-700 p-2 rounded w-1/3"
+              value={awayPlayer} onChange={(e) => setAwayPlayer(e.target.value)}
             >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+              {PLAYERS.map(p => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </div>
+          <button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-4 rounded w-full">
+            Maçı Kaydet
+          </button>
+        </form>
+      </div>
+
+      {/* SON MAÇLAR */}
+      <div className="bg-gray-800 rounded-xl p-4 shadow-lg">
+        <h2 className="text-xl font-semibold mb-4 border-b border-gray-700 pb-2">Son Maçlar</h2>
+        <div className="space-y-2">
+          {matches.map((match) => (
+            <div key={match.id} className="flex justify-between items-center bg-gray-700 p-3 rounded">
+              <span className="w-1/3 text-right">{match.home_player}</span>
+              <span className="bg-gray-900 px-3 py-1 rounded font-mono font-bold text-emerald-400">
+                {match.home_score} - {match.away_score}
+              </span>
+              <span className="w-1/3 text-left">{match.away_player}</span>
+            </div>
+          ))}
+          {matches.length === 0 && <p className="text-gray-500 text-center">Henüz maç oynanmadı.</p>}
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+      </div>
+    </main>
   );
 }
